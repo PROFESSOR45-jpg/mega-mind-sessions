@@ -78,18 +78,51 @@ async function loadBaileys() {
 }
 
 let versionCache = null;
+
+// Baileys' fetchLatestBaileysVersion() does NOT throw when its GitHub lookup
+// fails (e.g. a 404): it resolves with a stale built-in version and
+// `isLatest: false`. Accepting that is what caused WhatsApp to answer every
+// connection with 405. So we check `isLatest`, and fall back to reading the
+// current revision straight from WhatsApp Web.
+async function fetchVersionFromWaWeb() {
+    const res = await withTimeout(
+        fetch('https://web.whatsapp.com/sw.js', { headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } }),
+        6000, 'WA Web version lookup'
+    );
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    const m = text.match(/\\?"client_revision\\?":\s*(\d{6,})/);
+    if (!m) throw new Error('client_revision not found');
+    return [2, 3000, Number(m[1])];
+}
+
 async function getWaVersion() {
     if (versionCache && Date.now() - versionCache.at < 10 * 60 * 1000) return versionCache.version;
+
+    // 1) Baileys' own lookup — only trusted when it reports isLatest.
     try {
-        const { version } = await withTimeout(B.fetchLatestBaileysVersion(), 6000, 'WA version lookup');
-        if (Array.isArray(version)) {
-            versionCache = { version, at: Date.now() };
-            return version;
+        const r = await withTimeout(B.fetchLatestBaileysVersion(), 6000, 'WA version lookup');
+        if (r && r.isLatest && Array.isArray(r.version)) {
+            versionCache = { version: r.version, at: Date.now() };
+            console.log('[version] using Baileys lookup:', r.version.join('.'));
+            return r.version;
         }
+        console.log('[version] Baileys lookup is stale/failed (' + (r?.error?.message || 'isLatest=false') + ') — trying WhatsApp Web');
     } catch (err) {
-        console.log('[version] lookup failed, using Baileys built-in default:', err.message);
+        console.log('[version] Baileys lookup threw:', err.message);
     }
-    return undefined; // undefined => let Baileys use its bundled default
+
+    // 2) Ask WhatsApp Web directly.
+    try {
+        const version = await fetchVersionFromWaWeb();
+        versionCache = { version, at: Date.now() };
+        console.log('[version] using WhatsApp Web revision:', version.join('.'));
+        return version;
+    } catch (err) {
+        console.log('[version] WhatsApp Web lookup failed:', err.message, '— using Baileys bundled default');
+    }
+
+    return undefined; // undefined => let Baileys use its bundled default (fresh in 7.1.0)
 }
 
 // ---------- HTTP ----------

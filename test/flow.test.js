@@ -25,7 +25,7 @@ function makeFake(script) {
     f.DisconnectReason = { loggedOut: 401, restartRequired: 515 };
     f.BufferJSON = { replacer: (_k, v) => v };
     f.jidNormalizedUser = (j) => j.replace(/:\d+@/, '@');
-    f.fetchLatestBaileysVersion = async () => ({ version: [2, 3000, 1] });
+    f.fetchLatestBaileysVersion = async () => ({ version: [2, 3000, 1], isLatest: true });
     f.generateWAMessageFromContent = () => ({ key: { id: 'x' }, message: {} });
     const leaf = () => ({ create: (o) => o });
     f.proto = { Message: { InteractiveMessage: { create: (o) => o, Body: leaf(), Footer: leaf(), NativeFlowMessage: { create: (o) => o, NativeFlowButton: leaf() } } } };
@@ -127,7 +127,7 @@ test('QR link completes even though creds.registered is never set (the original 
     assert.equal(r.status, 'connected');
     assert.equal(r.session, done.sessionString);
 
-    await wait(4600); // generator socket closes + keys wiped
+    await wait(7000); // generator socket closes + keys wiped (1.2s + 4s sleeps in server)
     assert.equal(fs.existsSync(path.join(process.env.DATA_DIR, 'sessions', done.sessionId)), false);
     c.close();
 });
